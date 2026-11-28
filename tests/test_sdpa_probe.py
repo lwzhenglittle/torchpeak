@@ -24,6 +24,12 @@ class SdpaProbeDtypeTests(unittest.TestCase):
         self.assertEqual(sdpa_probe_dtype(cuda, "MATH"), torch.float32)
         self.assertEqual(sdpa_probe_dtype(cpu, "FLASH_ATTENTION"), torch.float32)
 
+    def test_tpu_fused_backends_use_bfloat16(self):
+        tpu = types.SimpleNamespace(type="tpu")
+        for backend in ("FLASH_ATTENTION", "EFFICIENT_ATTENTION", "CUDNN_ATTENTION"):
+            self.assertEqual(sdpa_probe_dtype(tpu, backend), torch.bfloat16, backend)
+        self.assertEqual(sdpa_probe_dtype(tpu, "MATH"), torch.float32)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,12 +12,14 @@ SDPA_FUSED_BACKENDS = {"FLASH_ATTENTION", "EFFICIENT_ATTENTION", "CUDNN_ATTENTIO
 
 
 def sdpa_probe_dtype(dev, backend_name):
-    """Fused SDPA kernels accept fp16/bf16 only: Flash requires it in flash_api.cpp, cuDNN's
-    check_dtypes_low_precision allows only half/bfloat16 on sm>=80. Probing them with the default
-    fp32 tensors failed on every CUDA device. MATH is the fp32 reference path, and CPU keeps fp32
-    because half-precision CPU math is not implemented for every op."""
+    """Fused SDPA kernels accept half-precision inputs: CUDA Flash/cuDNN accept fp16/bf16 (and
+    Turing/GTX 16xx only has fp16), while TorchTPU's FLASH_ATTENTION accepts bf16/fp32 and rejects
+    fp16. MATH is the fp32 reference path, and CPU keeps fp32 because half-precision CPU math is
+    not implemented for every op."""
     if backend_name not in SDPA_FUSED_BACKENDS or dev.type == "cpu":
         return torch.float32
+    if dev.type == "tpu":
+        return torch.bfloat16
     return torch.float16
 
 

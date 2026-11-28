@@ -42,7 +42,8 @@ def mad_outliers(values, cap):
 
 def is_oom(e):
     s = str(e).lower()
-    return "out of memory" in s or "out_of_device_memory" in s or "out_of_host_memory" in s
+    return ("out of memory" in s or "out_of_device_memory" in s or "out_of_host_memory" in s
+            or "resource_exhausted" in s or "resource exhausted" in s)
 
 
 def classify_error(e):

@@ -239,7 +239,7 @@ def test_vec(results, dev, a):
 def test_bandwidth(results, dev, a):
     sizes = (16, 512) if a.quick else (16, 1024)  # one L2-resident size + one DRAM size
     ops = ["read", "write", "copy"]
-    if dev.type in ("cuda", "xpu"):
+    if dev.type in ("cuda", "xpu", "tpu"):
         ops += ["h2d", "d2h"]
 
     for size_mib in sizes:
@@ -253,9 +253,16 @@ def test_bandwidth(results, dev, a):
                     x = torch.empty(nbytes, dtype=torch.uint8, device=dev)
                     step = lambda: x.fill_(1)
                 elif op == "copy":
-                    x = torch.empty(nbytes, dtype=torch.uint8, device=dev).fill_(1)
-                    y = torch.empty_like(x)
-                    step = lambda: y.copy_(x)
+                    if dev.type == "tpu":
+                        # TorchTPU aliases/elides device-to-device y.copy_(x) (reporting ~50-500 TB/s);
+                        # an identity add with out= forces real HBM read+write traffic (2 * nbytes).
+                        x = torch.empty(nbytes // 4, dtype=torch.float32, device=dev).fill_(1)
+                        y = torch.empty_like(x)
+                        step = lambda: torch.add(x, 0.0, out=y)
+                    else:
+                        x = torch.empty(nbytes, dtype=torch.uint8, device=dev).fill_(1)
+                        y = torch.empty_like(x)
+                        step = lambda: y.copy_(x)
                 elif op == "h2d":
                     x = torch.empty(nbytes, dtype=torch.uint8).fill_(1)
                     y = torch.empty(nbytes, dtype=torch.uint8, device=dev)

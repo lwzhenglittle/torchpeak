@@ -155,7 +155,7 @@ def _argv_lang(argv):
 def main():
     set_language(_argv_lang(sys.argv[1:]) or "auto")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--device", default="auto", help=t("device selection: auto / cuda / xpu / mps / cpu"))
+    p.add_argument("--device", default="auto", help=t("device selection: auto / cuda / xpu / mps / tpu / cpu"))
     p.add_argument("--amp", default="fp16",
                    help=t("model-test precision: fp32/fp16/bf16, comma-separated or all (default fp16)"))
     p.add_argument("--quick", action="store_true", help=t("small sizes, fast run"))

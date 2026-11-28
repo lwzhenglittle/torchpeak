@@ -124,7 +124,7 @@ reference, with per-dtype tolerances. Identical NaN on both sides passes and is 
 ## CLI reference
 
 ```text
---device auto|cuda|xpu|mps|cpu     device selection (default auto)
+--device auto|cuda|xpu|mps|tpu|cpu device selection (default auto)
 --amp fp32|fp16|bf16|all           model-test precision (default fp16)
 --quick                            small sizes, fast smoke run
 --strict / --strict-errors         fixed 7 rounds + IQR / exit 1 on any error row
@@ -162,6 +162,7 @@ target, `torch._int_mm`, Inductor) degrade to recorded error rows, not a crashed
 | --- | --- |
 | CUDA / ROCm | tested (GTX 1660 Ti, cu132; ROCm via `cuda` device type; Hygon DCU BW on DTK 26.04 — see below) |
 | Intel XPU | tested (Arc B390 iGPU; auto adds a user-level `ocloc` shim when the distro ships only `ocloc-<ver>`, recycled on exit incl. SIGTERM) |
+| Google TPU (TorchTPU) | tested (Colab TPU v5e, `torch_tpu` 0.2.0; uses `torch.accelerator` API, `bf16` SDPA flash probe, identity `add(..., out=)` for real HBM copy traffic) |
 | CPU | tested (launch path, torch.compile C++ backend, honest per-row errors where the stack can't do fp16 backward) |
 | MPS / NPU / MUSA | code paths present, not yet hardware-verified |
 

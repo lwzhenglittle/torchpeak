@@ -1,5 +1,6 @@
 """torchpeak.runtime — see the package root docstring."""
 import atexit
+import importlib
 import importlib.metadata
 import os
 import platform
@@ -8,15 +9,61 @@ import signal
 import subprocess
 import sys
 import tempfile
+import warnings
 
 import torch
 
 AMP = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32}
+_LAZY_BACKENDS = {"tpu": "torch_tpu", "npu": "torch_npu", "musa": "torch_musa"}
+
+
+def _lazy_import_backend(attr):
+    ext = _LAZY_BACKENDS.get(attr)
+    if ext and getattr(torch, attr, None) is None:
+        try:
+            importlib.import_module(ext)
+        except ImportError:
+            pass
+
+
+def _accelerator_for(dev):
+    """Return torch.accelerator when it corresponds to `dev` (non-CPU). TorchTPU exposes
+    memory/sync/index helpers on torch.accelerator rather than torch.tpu (and marks direct
+    torch.tpu.is_available / current_device calls internal)."""
+    if dev.type == "cpu":
+        return None
+    acc = getattr(torch, "accelerator", None)
+    if acc is None:
+        return None
+    try:
+        if not acc.is_available():
+            return None
+        cur = acc.current_accelerator()
+        return acc if cur is not None and cur.type == dev.type else None
+    except Exception:
+        return None
+
+
+def _current_device_index(dev):
+    acc = _accelerator_for(dev)
+    if acc is not None and hasattr(acc, "current_device_index"):
+        try:
+            return acc.current_device_index()
+        except Exception:
+            pass
+    m = mod(dev)
+    if m is not None and hasattr(m, "current_device"):
+        try:
+            return m.current_device()
+        except Exception:
+            pass
+    return 0
 
 
 # ---------------------------------------------------------------- device helpers
 def pick_device(name):
     if name != "auto":
+        _lazy_import_backend(name.split(":", 1)[0])
         return torch.device(name)
     if torch.cuda.is_available():
         return torch.device("cuda")
@@ -24,12 +71,18 @@ def pick_device(name):
         return torch.device("xpu")
     if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
         return torch.device("mps")
-    for ext, attr in (("torch_npu", "npu"), ("torch_musa", "musa")):  # domestic cards phase 2: lazy-load vendor extensions
-        if getattr(torch, attr, None) is None:
-            try:
-                importlib.import_module(ext)
-            except ImportError:
-                pass
+    _lazy_import_backend("tpu")
+    acc = getattr(torch, "accelerator", None)
+    if acc is not None:
+        try:
+            if acc.is_available():
+                cur = acc.current_accelerator()
+                if cur is not None and cur.type != "cpu":
+                    return torch.device(cur.type)
+        except Exception:
+            pass
+    for attr in ("npu", "musa"):  # domestic cards phase 2: lazy-load vendor extensions
+        _lazy_import_backend(attr)
         m = getattr(torch, attr, None)
         if m is not None and m.is_available():
             return torch.device(attr)
@@ -37,16 +90,27 @@ def pick_device(name):
 
 
 def mod(dev):
-    return getattr(torch, dev.type, None)  # torch.cuda / torch.xpu / torch.mps / torch.cpu
+    return getattr(torch, dev.type, None)  # torch.cuda / torch.xpu / torch.mps / torch.tpu / torch.cpu
 
 
 def sync(dev):
+    acc = _accelerator_for(dev)
+    if acc is not None and hasattr(acc, "synchronize"):
+        acc.synchronize(dev) if dev.index is not None else acc.synchronize()
+        return
     m = mod(dev)
     if m is not None and hasattr(m, "synchronize"):
         m.synchronize()
 
 
 def reset_peak(dev):
+    acc = _accelerator_for(dev)
+    if acc is not None and hasattr(acc, "reset_peak_memory_stats"):
+        try:
+            acc.reset_peak_memory_stats(dev) if dev.index is not None else acc.reset_peak_memory_stats()
+            return
+        except Exception:
+            pass
     m = mod(dev)
     if m is not None and hasattr(m, "reset_peak_memory_stats"):
         try:
@@ -56,6 +120,13 @@ def reset_peak(dev):
 
 
 def peak_gb(dev):
+    acc = _accelerator_for(dev)
+    if acc is not None and hasattr(acc, "max_memory_allocated"):
+        try:
+            val = acc.max_memory_allocated(dev) if dev.index is not None else acc.max_memory_allocated()
+            return round(val / 1e9, 2)
+        except Exception:
+            pass
     m = mod(dev)
     if m is not None and hasattr(m, "max_memory_allocated"):
         try:
@@ -67,6 +138,13 @@ def peak_gb(dev):
 
 def peak_reserved_gb(dev):
     """Caching-allocator reserved bytes; on iGPU/UMA this diverges a lot from allocated, so record both."""
+    acc = _accelerator_for(dev)
+    if acc is not None and hasattr(acc, "max_memory_reserved"):
+        try:
+            val = acc.max_memory_reserved(dev) if dev.index is not None else acc.max_memory_reserved()
+            return round(val / 1e9, 2)
+        except Exception:
+            pass
     m = mod(dev)
     if m is not None and hasattr(m, "max_memory_reserved"):
         try:
@@ -77,6 +155,13 @@ def peak_reserved_gb(dev):
 
 
 def empty_cache(dev):
+    acc = _accelerator_for(dev)
+    if acc is not None and hasattr(acc, "empty_cache"):
+        try:
+            acc.empty_cache()
+            return
+        except Exception:
+            pass
     m = mod(dev)
     if m is not None and hasattr(m, "empty_cache"):
         try:
@@ -96,6 +181,14 @@ def last_level_cache_mb(dev):
         elif dev.type == "xpu":
             index = dev.index if dev.index is not None else torch.xpu.current_device()
             p = torch.xpu.get_device_properties(index)
+        elif dev.type == "tpu":
+            m = mod(dev)
+            index = dev.index if dev.index is not None else _current_device_index(dev)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                p = m.get_device_properties(index) if m is not None and hasattr(m, "get_device_properties") else None
+            if p is None:
+                return None
         elif dev.type in ("npu", "musa"):
             m = mod(dev)
             index = dev.index if dev.index is not None else m.current_device()
@@ -131,6 +224,33 @@ def device_info(dev):
                         platform_name=getattr(p, "platform_name", None), uuid=str(getattr(p, "uuid", "")),
                         compute_units=getattr(p, "max_compute_units", None),
                         is_integrated_gpu=getattr(p, "is_integrated_gpu", None))
+        elif dev.type == "tpu":
+            m = mod(dev)
+            index = dev.index if dev.index is not None else _current_device_index(dev)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                p = m.get_device_properties(index) if m is not None and hasattr(m, "get_device_properties") else None
+                name = getattr(p, "name", None)
+                if not name and m is not None and hasattr(m, "get_device_name"):
+                    name = m.get_device_name(index)
+            total_mem = getattr(p, "total_memory", 0) or 0
+            if not total_mem:
+                acc = _accelerator_for(dev)
+                if acc is not None and hasattr(acc, "get_memory_info"):
+                    try:
+                        _, total_mem = acc.get_memory_info(index)
+                    except Exception:
+                        pass
+            tpu_ver = getattr(torch.version, "tpu", None)
+            if not tpu_ver:
+                try:
+                    tpu_ver = importlib.metadata.version("torch_tpu")
+                except importlib.metadata.PackageNotFoundError:
+                    tpu_ver = None
+            info.update(device_index=index, name=name or "tpu",
+                        total_mem_gb=round(total_mem / 1e9, 1) or None,
+                        backend=f"tpu {tpu_ver or ''}".strip(),
+                        compute_units=getattr(p, "multi_processor_count", None))
         elif dev.type in ("npu", "musa"):
             m = mod(dev)
             index = dev.index if dev.index is not None else m.current_device()
@@ -330,7 +450,7 @@ def _shim_cleanup():
 
 def runtime_info():
     packages = {}
-    for name in ("torchvision", "transformers", "torch_npu", "torch_musa"):
+    for name in ("torchvision", "transformers", "torch_npu", "torch_musa", "torch_tpu"):
         try:
             packages[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
@@ -366,12 +486,14 @@ def runtime_info():
     except OSError:
         pass
     relevant_env = {k: v for k, v in os.environ.items()
-                    if k.startswith(("TORCH", "TRITON", "ZE_", "ONEAPI", "NEO", "HIP", "MIOPEN", "XPU"))}
+                    if k.startswith(("TORCH", "TRITON", "ZE_", "ONEAPI", "NEO", "HIP", "MIOPEN", "XPU",
+                                     "TPU", "XLA", "LIBTPU", "PJRT"))}
     return {
         "torch_git": torch.version.git_version,
         "cuda": torch.version.cuda,
         "hip": torch.version.hip,
         "xpu": getattr(torch.version, "xpu", None),
+        "tpu": getattr(torch.version, "tpu", None) or packages.get("torch_tpu"),
         "npu": getattr(torch.version, "npu", None),
         "musa": getattr(torch.version, "musa", None),
         "triton": triton_version,
