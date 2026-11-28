@@ -286,5 +286,23 @@
   "sources": [
    "https://www.amd.com/en/products/graphics/desktops/radeon/9000-series/amd-radeon-rx-9070xt.html"
   ]
+ },
+ {
+  "match": "tpu v5e",
+  "device": "Google Cloud TPU v5e (single chip, 16 GiB HBM2e)",
+  "tflops": {
+   "bf16": 197.0
+  },
+  "int8_tops": 393.0,
+  "bw_gbs": 819.0,
+  "basis": {
+   "bf16": "Google Cloud published peak per chip: 197 TFLOPS",
+   "int8": "Google Cloud published peak per chip: 393 TOPS",
+   "fp32/fp16": "no official per-chip peak published by Google Cloud; left empty so only measured-ceiling ratios are shown",
+   "bw": "Google Cloud published HBM bandwidth per chip: 819 GB/s (16 GiB HBM2e)"
+  },
+  "sources": [
+   "https://cloud.google.com/tpu/docs/v5e"
+  ]
  }
 ]
