@@ -304,5 +304,21 @@
   "sources": [
    "https://cloud.google.com/tpu/docs/v5e"
   ]
+ },
+ {
+  "match": "nvidia l4",
+  "device": "NVIDIA L4 (Ada Lovelace AD104, 58 SM, 24 GB GDDR6, 72 W)",
+  "tflops": {
+   "fp32": 30.3,
+   "tf32": 60.0,
+   "fp16": 121.0,
+   "bf16": 121.0
+  },
+  "int8_tops": 242.5,
+  "bw_gbs": 300.0,
+  "basis": "datasheet dense (sparsity off; half of published 485 INT8 / 242 FP16-BF16 / 120 TF32 sparse peaks); 72 W TDP power-caps sustained dense GEMM well below boost peak",
+  "sources": [
+   "https://www.nvidia.com/en-us/data-center/l4/"
+  ]
  }
 ]

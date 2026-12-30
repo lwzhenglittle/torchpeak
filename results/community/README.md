@@ -14,6 +14,7 @@ recipe and rules; `scripts/validate_result.py` checks every file in CI.
 | [m4-mba-24g](m4-mba-24g/m4-mba-24g.json) | Apple M4 MacBook Air, 24 GB unified memory (10-core CPU / 10-core GPU) | full default suite, torch 2.15.0 / Python 3.15.2 on macOS 26.2.1 (MPS); 3 triton-native rows are MPS platform errors (no native Triton backend) |
 | [tpu-v5e](tpu-v5e/tpu-v5e.json) | Google Cloud TPU v5e (single chip, 16 GiB HBM2e) | Colab TPU v5e, torch 2.14.1+cpu + torch_tpu 0.2.0, `--amp bf16` (native TPU half precision; `fp16` lacks GradScaler and Flash SDPA), `moe` skipped (sparse dynamic-shape routing triggers per-step XLA recompilation) |
 | [gb10](gb10/gb10.json) | NVIDIA DGX Spark (GB10 Grace Blackwell, 128 GB unified memory) | full default suite, torch 2.15.0+cu132 / Python 3.14.10; llama/moe FP16-vs-FP32 reference checks report small mismatches |
+| [l4](l4/l4.json) | NVIDIA L4 (Ada Lovelace AD104, 24 GB GDDR6, 58 SMs, 72 W) | Colab L4, full default suite, torch 2.14.1+cu130 / Python 3.13.18; 72 W TDP caps sustained GEMM and drifts `gpt_prefill` CV slightly above 2%; `llama_prefill` FP16-vs-FP32 reports tiny mismatch (6/103M elements) |
 
 Measured values here feed `peaks.json` entries: `basis: "measured, see results/community/<slug>/<slug>.json"`.
 HTML reports are not stored — they regenerate from the JSON (`meta` + `results`). The `<file>.md`
